@@ -337,6 +337,29 @@ class CmsMedicaidTests(unittest.TestCase):
                 }
                 self.assertEqual(nadac_years, {"2025", "2026"})
 
+    def test_sdud_selects_xx_or_state_per_ndc_independently(self) -> None:
+        from allseer.connectors.cms_medicaid import aggregate_sdud_rows
+
+        rows = aggregate_sdud_rows(
+            [
+                # NDC1 has usable XX total ($100) + state row ($100) -> use XX ($100)
+                {"ndc": "NDC1", "utilization_type": "FFSU", "state": "XX", "year": "2025", "quarter": "1", "suppression_used": "false", "total_amount_reimbursed": "100.00", "number_of_prescriptions": "1", "units_reimbursed": "3"},
+                {"ndc": "NDC1", "utilization_type": "FFSU", "state": "MI", "year": "2025", "quarter": "1", "suppression_used": "false", "total_amount_reimbursed": "100.00", "number_of_prescriptions": "1", "units_reimbursed": "3"},
+                # NDC2 has suppressed XX row + usable state row ($50) -> fall back to state ($50)
+                {"ndc": "NDC2", "utilization_type": "FFSU", "state": "XX", "year": "2025", "quarter": "1", "suppression_used": "true", "total_amount_reimbursed": "", "number_of_prescriptions": "", "units_reimbursed": ""},
+                {"ndc": "NDC2", "utilization_type": "FFSU", "state": "MI", "year": "2025", "quarter": "1", "suppression_used": "false", "total_amount_reimbursed": "50.00", "number_of_prescriptions": "1", "units_reimbursed": "2"},
+            ],
+            product_id="prod_ozempic",
+            molecule_id="mol_semaglutide",
+            brand_name="Ozempic",
+            source_url="https://data.medicaid.gov/test",
+            raw_snapshot_ref="snap.json",
+            fetched_at_utc="2026-12-03T00:00:00+00:00",
+        )
+        self.assertEqual(len(rows), 1)
+        self.assertAlmostEqual(rows[0]["total_amount_usd"], 150.0)
+        self.assertEqual(rows[0]["total_claims"], 2)
+
 
 if __name__ == "__main__":
     unittest.main()

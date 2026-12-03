@@ -189,15 +189,25 @@ def aggregate_sdud_rows(
     raw_snapshot_ref: str,
     fetched_at_utc: str,
 ) -> list[dict[str, Any]]:
-    """Aggregate Medicaid SDUD rows to national calendar-quarter totals without XX double-counting."""
-    buckets: dict[tuple[int, int], dict[str, Any]] = {}
+    """Aggregate Medicaid SDUD rows to national calendar-quarter totals per NDC/utilization_type."""
+    # Group by (year, quarter, ndc, utilization_type) so XX vs state fallback is per-NDC.
+    groups: dict[tuple[int, int, str, str], dict[str, Any]] = {}
+    suppressed_by_qtr: dict[tuple[int, int], int] = {}
+    quarters_seen: set[tuple[int, int]] = set()
+
     for rec in records:
         yr = _to_int(rec.get("year"))
         qtr = _to_int(rec.get("quarter"))
         if yr is None or qtr not in QUARTER_BOUNDS:
             continue
-        b = buckets.setdefault(
-            (yr, qtr),
+        quarters_seen.add((yr, qtr))
+        ndc = (rec.get("ndc") or "").strip()
+        util = (rec.get("utilization_type") or "").strip().upper()
+        state = (rec.get("state") or "").strip().upper()
+        is_suppressed = str(rec.get("suppression_used") or "").strip().lower() == "true"
+
+        g = groups.setdefault(
+            (yr, qtr, ndc, util),
             {
                 "xx_spend": 0.0,
                 "xx_claims": 0,
@@ -207,46 +217,54 @@ def aggregate_sdud_rows(
                 "state_claims": 0,
                 "state_units": 0.0,
                 "has_state": False,
-                "suppressed": 0,
             },
         )
-        state = (rec.get("state") or "").strip().upper()
-        is_suppressed = str(rec.get("suppression_used") or "").strip().lower() == "true"
         if state == "XX":
             if is_suppressed:
                 continue
             amt = _to_float(rec.get("total_amount_reimbursed"))
             if amt is not None:
-                b["xx_spend"] += amt
-                b["has_xx"] = True
-            b["xx_claims"] += _to_int(rec.get("number_of_prescriptions")) or 0
-            b["xx_units"] += _to_float(rec.get("units_reimbursed")) or 0.0
+                g["xx_spend"] += amt
+                g["has_xx"] = True
+            g["xx_claims"] += _to_int(rec.get("number_of_prescriptions")) or 0
+            g["xx_units"] += _to_float(rec.get("units_reimbursed")) or 0.0
         else:
             if is_suppressed:
-                b["suppressed"] += 1
+                suppressed_by_qtr[(yr, qtr)] = suppressed_by_qtr.get((yr, qtr), 0) + 1
                 continue
             amt = _to_float(rec.get("total_amount_reimbursed"))
             if amt is not None:
-                b["state_spend"] += amt
-                b["has_state"] = True
-            b["state_claims"] += _to_int(rec.get("number_of_prescriptions")) or 0
-            b["state_units"] += _to_float(rec.get("units_reimbursed")) or 0.0
+                g["state_spend"] += amt
+                g["has_state"] = True
+            g["state_claims"] += _to_int(rec.get("number_of_prescriptions")) or 0
+            g["state_units"] += _to_float(rec.get("units_reimbursed")) or 0.0
+
+    qtr_totals: dict[tuple[int, int], dict[str, Any]] = {}
+    for (yr, qtr, _ndc, _util), g in groups.items():
+        qt = qtr_totals.setdefault(
+            (yr, qtr), {"spend": 0.0, "claims": 0, "units": 0.0, "has_data": False}
+        )
+        if g["has_xx"]:
+            qt["spend"] += g["xx_spend"]
+            qt["claims"] += g["xx_claims"]
+            qt["units"] += g["xx_units"]
+            qt["has_data"] = True
+        elif g["has_state"]:
+            qt["spend"] += g["state_spend"]
+            qt["claims"] += g["state_claims"]
+            qt["units"] += g["state_units"]
+            qt["has_data"] = True
 
     out: list[dict[str, Any]] = []
-    for (yr, qtr), b in sorted(buckets.items()):
-        if b["has_xx"]:
-            spend: float | None = round(b["xx_spend"], 2)
-            claims: int | None = b["xx_claims"]
-            units: float | None = round(b["xx_units"], 3)
-            avg_claim = round(b["xx_spend"] / b["xx_claims"], 2) if b["xx_claims"] > 0 else None
-        elif b["has_state"]:
-            spend = round(b["state_spend"], 2)
-            claims = b["state_claims"]
-            units = round(b["state_units"], 3)
-            avg_claim = (
-                round(b["state_spend"] / b["state_claims"], 2) if b["state_claims"] > 0 else None
-            )
-        elif b["suppressed"] > 0:
+    for yr, qtr in sorted(quarters_seen):
+        qt = qtr_totals.get((yr, qtr), {"has_data": False})
+        suppressed = suppressed_by_qtr.get((yr, qtr), 0)
+        if qt["has_data"]:
+            spend: float | None = round(qt["spend"], 2)
+            claims: int | None = qt["claims"]
+            units: float | None = round(qt["units"], 3)
+            avg_claim = round(qt["spend"] / qt["claims"], 2) if qt["claims"] > 0 else None
+        elif suppressed > 0:
             spend = None
             claims = None
             units = None
@@ -271,7 +289,7 @@ def aggregate_sdud_rows(
                 "total_beneficiaries": None,
                 "total_units": units,
                 "avg_spend_per_claim_usd": avg_claim,
-                "suppressed_row_count": b["suppressed"],
+                "suppressed_row_count": suppressed,
                 "source_name": "medicaid_sdud",
                 "source_url": source_url,
                 "raw_snapshot_ref": raw_snapshot_ref,
