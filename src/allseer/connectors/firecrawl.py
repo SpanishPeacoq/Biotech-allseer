@@ -150,8 +150,17 @@ def ingest_disclosure_url(
         con.execute("BEGIN TRANSACTION")
         con.execute(
             """
-            INSERT OR REPLACE INTO fact_disclosure_document
+            INSERT INTO fact_disclosure_document
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT (doc_id) DO UPDATE SET
+                source_category = excluded.source_category,
+                source_url = excluded.source_url,
+                title = COALESCE(excluded.title, fact_disclosure_document.title),
+                publish_date = COALESCE(excluded.publish_date, fact_disclosure_document.publish_date),
+                markdown_excerpt = excluded.markdown_excerpt,
+                source_name = excluded.source_name,
+                raw_snapshot_ref = excluded.raw_snapshot_ref,
+                fetched_at_utc = excluded.fetched_at_utc
             """,
             (
                 doc_id,

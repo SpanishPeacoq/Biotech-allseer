@@ -256,14 +256,15 @@ class SecAndFirecrawlTests(unittest.TestCase):
             with duckdb.connect(str(db_path)) as con:
                 row = con.execute(
                     """
-                    SELECT doc_id, title, source_category, raw_snapshot_ref
+                    SELECT doc_id, title, source_category, publish_date, raw_snapshot_ref
                     FROM fact_disclosure_document
                     """
                 ).fetchone()
                 self.assertEqual(row[0], doc_id)
                 self.assertEqual(row[1], "Lilly Q3 2026 Earnings Release")
                 self.assertEqual(row[2], "ir_earnings")
-                snap_text = (raw_dir / row[3]).read_text(encoding="utf-8")
+                self.assertEqual(row[3], "2026-10-29")
+                snap_text = (raw_dir / row[4]).read_text(encoding="utf-8")
                 self.assertNotIn(secret, snap_text)
 
                 linked_products = {
