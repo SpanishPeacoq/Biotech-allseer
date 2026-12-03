@@ -100,15 +100,19 @@ class ClinicalTrialsConnectorTests(unittest.TestCase):
                 "nextPageToken": "tok2",
             }
 
-        all_studies, urls = fetch_studies_for_query('"retatrutide"', fetcher=fake_fetch)
+        all_studies, urls, all_truncated = fetch_studies_for_query(
+            '"retatrutide"', fetcher=fake_fetch
+        )
         self.assertEqual(len(all_studies), 2)
         self.assertEqual(len(urls), 2)
+        self.assertFalse(all_truncated)
 
-        capped, capped_urls = fetch_studies_for_query(
+        capped, capped_urls, capped_truncated = fetch_studies_for_query(
             '"retatrutide"', max_pages=1, fetcher=fake_fetch
         )
         self.assertEqual(len(capped), 1)
         self.assertEqual(len(capped_urls), 1)
+        self.assertTrue(capped_truncated)
 
     def test_ingest_deduplicates_head_to_head_trials_and_is_idempotent(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -249,6 +253,64 @@ class ClinicalTrialsConnectorTests(unittest.TestCase):
                     for row in con.execute("SELECT nct_id FROM fact_clinical_trial").fetchall()
                 }
                 self.assertEqual(ncts, {"NCT07770001"})
+
+    def test_truncated_refresh_is_non_destructive_while_complete_refresh_prunes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            db_path = tmp_path / "allseer.duckdb"
+            raw_dir = tmp_path / "raw"
+            build_registry(db_path=db_path)
+
+            def two_page_fetch(url: str) -> dict[str, Any]:
+                if "retatrutide" not in url:
+                    return {"studies": []}
+                if "pageToken=p2" in url:
+                    return {"studies": [sample_study("NCT08880002", title="Page 2 Trial")]}
+                return {
+                    "studies": [sample_study("NCT08880001", title="Page 1 Trial")],
+                    "nextPageToken": "p2",
+                }
+
+            # Initial complete 2-page load
+            ingest_clinical_trials(
+                db_path=db_path,
+                raw_dir=raw_dir,
+                molecule_id="mol_retatrutide",
+                fetcher=two_page_fetch,
+            )
+
+            # Truncated run (max_pages=1) must NOT wipe Page 2 Trial
+            ingest_clinical_trials(
+                db_path=db_path,
+                raw_dir=raw_dir,
+                molecule_id="mol_retatrutide",
+                max_pages=1,
+                fetcher=two_page_fetch,
+            )
+            with duckdb.connect(str(db_path)) as con:
+                ncts = {
+                    row[0]
+                    for row in con.execute("SELECT nct_id FROM fact_clinical_trial").fetchall()
+                }
+                self.assertEqual(ncts, {"NCT08880001", "NCT08880002"})
+
+            latest_snap = sorted(raw_dir.glob("mol_retatrutide_*.json"))[-1]
+            self.assertTrue(json.loads(latest_snap.read_text(encoding="utf-8"))["truncated"])
+
+            # Lookalike: complete run (no nextPageToken) that drops NCT08880002 MUST prune it
+            ingest_clinical_trials(
+                db_path=db_path,
+                raw_dir=raw_dir,
+                molecule_id="mol_retatrutide",
+                max_pages=1,
+                fetcher=lambda _url: {"studies": [sample_study("NCT08880001")]},
+            )
+            with duckdb.connect(str(db_path)) as con:
+                ncts = {
+                    row[0]
+                    for row in con.execute("SELECT nct_id FROM fact_clinical_trial").fetchall()
+                }
+                self.assertEqual(ncts, {"NCT08880001"})
 
     def test_ingest_raises_clear_error_without_registry(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

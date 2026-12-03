@@ -61,7 +61,7 @@ def fetch_studies_for_query(
     page_size: int = 100,
     max_pages: int | None = None,
     fetcher: FetchFn = fetch_json,
-) -> tuple[list[dict[str, Any]], list[str]]:
+) -> tuple[list[dict[str, Any]], list[str], bool]:
     if not (1 <= page_size <= 1000):
         raise ValueError("page_size must be between 1 and 1000.")
     if max_pages is not None and max_pages < 1:
@@ -90,7 +90,8 @@ def fetch_studies_for_query(
         if not page_token or (max_pages is not None and pages_fetched >= max_pages):
             break
 
-    return studies, urls
+    truncated = bool(page_token)
+    return studies, urls, truncated
 
 
 def parse_study(
@@ -257,21 +258,26 @@ def ingest_clinical_trials(
         trials_by_nct: dict[str, dict[str, Any]] = {}
         links: list[tuple[str, str, str, str, str]] = []
         pending_snapshots: list[tuple[Path, dict[str, Any]]] = []
+        complete_molecules: list[str] = []
 
         for mol_id, aliases in mol_aliases.items():
             query_intr = build_intervention_query(aliases)
-            studies, urls = fetch_studies_for_query(
+            studies, urls, truncated = fetch_studies_for_query(
                 query_intr,
                 page_size=page_size,
                 max_pages=max_pages,
                 fetcher=fetcher,
             )
+            if not truncated:
+                complete_molecules.append(mol_id)
+
             snapshot_file = resolved_raw / f"{mol_id}_{run_stamp}.json"
             snapshot_payload = {
                 "molecule_id": mol_id,
                 "query_intr": query_intr,
                 "request_urls": urls,
                 "fetched_at_utc": fetched_at_utc,
+                "truncated": truncated,
                 "study_count": len(studies),
                 "studies": studies,
             }
@@ -299,13 +305,12 @@ def ingest_clinical_trials(
             )
 
         con.execute("BEGIN TRANSACTION")
-        if molecule_id is None:
-            con.execute("DELETE FROM bridge_trial_molecule")
-            con.execute("DELETE FROM fact_clinical_trial")
-        else:
+        # Only replace existing links for molecules whose pagination completed without
+        # truncation; truncated runs (--max-pages) perform non-destructive upserts.
+        for mol_id in complete_molecules:
             con.execute(
                 "DELETE FROM bridge_trial_molecule WHERE molecule_id = ?",
-                [molecule_id],
+                [mol_id],
             )
 
         if trials_by_nct:
@@ -321,7 +326,7 @@ def ingest_clinical_trials(
                 "INSERT OR REPLACE INTO bridge_trial_molecule VALUES (?, ?, ?, ?, ?)",
                 links,
             )
-        if molecule_id is not None:
+        if complete_molecules:
             con.execute(
                 """
                 DELETE FROM fact_clinical_trial
