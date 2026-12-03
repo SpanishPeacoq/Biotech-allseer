@@ -235,13 +235,25 @@ def aggregate_sdud_rows(
     out: list[dict[str, Any]] = []
     for (yr, qtr), b in sorted(buckets.items()):
         if b["has_xx"]:
-            spend, claims, units = b["xx_spend"], b["xx_claims"], b["xx_units"]
-        elif b["has_state"] or b["suppressed"] > 0:
-            spend, claims, units = b["state_spend"], b["state_claims"], b["state_units"]
+            spend: float | None = round(b["xx_spend"], 2)
+            claims: int | None = b["xx_claims"]
+            units: float | None = round(b["xx_units"], 3)
+            avg_claim = round(b["xx_spend"] / b["xx_claims"], 2) if b["xx_claims"] > 0 else None
+        elif b["has_state"]:
+            spend = round(b["state_spend"], 2)
+            claims = b["state_claims"]
+            units = round(b["state_units"], 3)
+            avg_claim = (
+                round(b["state_spend"] / b["state_claims"], 2) if b["state_claims"] > 0 else None
+            )
+        elif b["suppressed"] > 0:
+            spend = None
+            claims = None
+            units = None
+            avg_claim = None
         else:
             continue
         start_md, end_md = QUARTER_BOUNDS[qtr]
-        avg_claim = (spend / claims) if claims > 0 else None
         out.append(
             {
                 "product_id": product_id,
@@ -254,11 +266,11 @@ def aggregate_sdud_rows(
                 "period_end": f"{yr}-{end_md}",
                 "geography": "US",
                 "currency": "USD",
-                "total_amount_usd": round(spend, 2),
+                "total_amount_usd": spend,
                 "total_claims": claims,
                 "total_beneficiaries": None,
-                "total_units": round(units, 3),
-                "avg_spend_per_claim_usd": round(avg_claim, 2) if avg_claim is not None else None,
+                "total_units": units,
+                "avg_spend_per_claim_usd": avg_claim,
                 "suppressed_row_count": b["suppressed"],
                 "source_name": "medicaid_sdud",
                 "source_url": source_url,
@@ -494,20 +506,27 @@ def ingest_cms_medicaid(
             path.write_bytes(content)
 
         con.execute("BEGIN TRANSACTION")
-        con.execute("DELETE FROM fact_public_spending")
-        con.execute("DELETE FROM fact_nadac_price")
+        con.execute("DELETE FROM fact_public_spending WHERE program = 'medicare_part_d'")
+        con.execute(
+            "DELETE FROM fact_public_spending WHERE program = 'medicaid_sdud' AND period_start LIKE ?",
+            [f"{sdud_year}-%"],
+        )
+        con.execute(
+            "DELETE FROM fact_nadac_price WHERE effective_date LIKE ?",
+            [f"{nadac_year}-%"],
+        )
         if spending_rows:
             cols = list(spending_rows[0].keys())
             placeholders = ", ".join("?" for _ in cols)
             con.executemany(
-                f"INSERT INTO fact_public_spending ({', '.join(cols)}) VALUES ({placeholders})",
+                f"INSERT OR REPLACE INTO fact_public_spending ({', '.join(cols)}) VALUES ({placeholders})",
                 [tuple(r[c] for c in cols) for r in spending_rows],
             )
         if final_nadac:
             cols = list(final_nadac[0].keys())
             placeholders = ", ".join("?" for _ in cols)
             con.executemany(
-                f"INSERT INTO fact_nadac_price ({', '.join(cols)}) VALUES ({placeholders})",
+                f"INSERT OR REPLACE INTO fact_nadac_price ({', '.join(cols)}) VALUES ({placeholders})",
                 [tuple(r[c] for c in cols) for r in final_nadac],
             )
         con.execute("COMMIT")

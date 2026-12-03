@@ -239,6 +239,104 @@ class CmsMedicaidTests(unittest.TestCase):
                     con.execute("SELECT COUNT(*) FROM fact_public_spending").fetchone()[0], 3
                 )
 
+    def test_fully_suppressed_quarter_keeps_null_totals_and_multi_year_ingest_preserves_prior_years(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            db_path = tmp_path / "allseer.duckdb"
+            raw_dir = tmp_path / "raw_cms"
+            build_registry(db_path=db_path)
+
+            metastore = FAKE_METASTORE + [
+                {"title": "State Drug Utilization Data 2024", "identifier": "sdud-2024-id"},
+                {
+                    "title": "NADAC (National Average Drug Acquisition Cost) 2025",
+                    "identifier": "nadac-2025-id",
+                },
+            ]
+
+            def multi_getter(url: str) -> Any:
+                return metastore if url == MEDICAID_METASTORE_URL else fake_getter(url)
+
+            def multi_poster(url: str, payload: dict[str, Any]) -> dict[str, Any]:
+                cond = payload["conditions"][0]["value"]
+                if "sdud-2024-id" in url and cond == "OZEMPIC%":
+                    return {
+                        "count": 1,
+                        "results": [
+                            {
+                                "state": "WY",
+                                "year": "2024",
+                                "quarter": "4",
+                                "suppression_used": "true",
+                                "total_amount_reimbursed": "",
+                                "number_of_prescriptions": "",
+                                "units_reimbursed": "",
+                            }
+                        ],
+                    }
+                if "nadac-2025-id" in url and cond == "OZEMPIC%":
+                    return {
+                        "count": 1,
+                        "results": [
+                            {
+                                "ndc": "00169418103",
+                                "ndc_description": "OZEMPIC PEN",
+                                "nadac_per_unit": "320.00",
+                                "effective_date": "2025-01-01",
+                                "pricing_unit": "ML",
+                                "classification_for_rate_setting": "B",
+                                "as_of_date": "2025-01-08",
+                            }
+                        ],
+                    }
+                return fake_poster(url, payload)
+
+            # Ingest 2025 SDUD + 2026 NADAC first, then 2024 SDUD + 2025 NADAC
+            ingest_cms_medicaid(
+                db_path=db_path,
+                raw_dir=raw_dir,
+                sdud_year=2025,
+                nadac_year=2026,
+                getter=multi_getter,
+                poster=multi_poster,
+            )
+            ingest_cms_medicaid(
+                db_path=db_path,
+                raw_dir=raw_dir,
+                sdud_year=2024,
+                nadac_year=2025,
+                getter=multi_getter,
+                poster=multi_poster,
+            )
+            with duckdb.connect(str(db_path)) as con:
+                sdud_years = {
+                    r[0][:4]
+                    for r in con.execute(
+                        "SELECT period_start FROM fact_public_spending WHERE program = 'medicaid_sdud'"
+                    ).fetchall()
+                }
+                self.assertEqual(sdud_years, {"2024", "2025"})
+
+                suppressed_row = con.execute(
+                    """
+                    SELECT total_amount_usd, total_claims, total_units, suppressed_row_count
+                    FROM fact_public_spending
+                    WHERE program = 'medicaid_sdud' AND period_start = '2024-10-01'
+                    """
+                ).fetchone()
+                self.assertIsNone(suppressed_row[0])
+                self.assertIsNone(suppressed_row[1])
+                self.assertIsNone(suppressed_row[2])
+                self.assertEqual(suppressed_row[3], 1)
+
+                nadac_years = {
+                    r[0][:4]
+                    for r in con.execute("SELECT effective_date FROM fact_nadac_price").fetchall()
+                }
+                self.assertEqual(nadac_years, {"2025", "2026"})
+
 
 if __name__ == "__main__":
     unittest.main()
