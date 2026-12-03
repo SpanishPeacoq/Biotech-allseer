@@ -107,6 +107,23 @@ def parse_submissions(
     return rows
 
 
+def classify_revenue_period(start: str, end: str) -> str:
+    """Classify an XBRL fact duration into fiscal_quarter, fiscal_ytd, fiscal_year, or other_period."""
+    try:
+        days = (
+            datetime.strptime(end, "%Y-%m-%d") - datetime.strptime(start, "%Y-%m-%d")
+        ).days + 1
+    except ValueError:
+        return "other_period"
+    if 330 <= days <= 385:
+        return "fiscal_year"
+    if 75 <= days <= 105:
+        return "fiscal_quarter"
+    if 160 <= days <= 290:
+        return "fiscal_ytd"
+    return "other_period"
+
+
 def parse_company_revenue(
     payload: dict[str, Any],
     *,
@@ -118,8 +135,9 @@ def parse_company_revenue(
     fetched_at_utc: str,
 ) -> list[dict[str, Any]]:
     facts = payload.get("facts") or {}
-    dedup: dict[tuple[str, str, str, str], dict[str, Any]] = {}
-    for taxonomy, tag in REVENUE_TAGS:
+    # Keyed by (cik, period_type, start, end, currency) -> (tag_rank, filing_date, row)
+    best: dict[tuple[str, str, str, str, str], tuple[int, str, dict[str, Any]]] = {}
+    for tag_rank, (taxonomy, tag) in enumerate(REVENUE_TAGS):
         tag_obj = (facts.get(taxonomy) or {}).get(tag)
         if not tag_obj:
             continue
@@ -134,33 +152,37 @@ def parse_company_revenue(
                 filed = (item.get("filed") or "").strip()
                 if not start or not end or val is None:
                     continue
-                fp = str(item.get("fp") or "").strip().upper()
-                period_type = "fiscal_year" if fp == "FY" else "fiscal_quarter"
-                pk = (sponsor_sec_cik, period_type, start, end)
-                existing = dedup.get(pk)
-                if existing and existing["filing_date"] >= filed:
-                    continue
-                dedup[pk] = {
-                    "sponsor_sec_cik": sponsor_sec_cik,
-                    "sponsor": sponsor,
-                    "sponsor_ticker": sponsor_ticker,
-                    "measure_type": "reported_company_net_revenue",
-                    "period_type": period_type,
-                    "period_start": start,
-                    "period_end": end,
-                    "currency": currency,
-                    "amount": float(val),
-                    "form_type": form,
-                    "filing_date": filed,
-                    "xbrl_tag": f"{taxonomy}:{tag}",
-                    "source_name": "sec_edgar_xbrl",
-                    "source_url": source_url,
-                    "raw_snapshot_ref": raw_snapshot_ref,
-                    "fetched_at_utc": fetched_at_utc,
-                }
-        if dedup:
-            break
-    return list(dedup.values())
+                period_type = classify_revenue_period(start, end)
+                pk = (sponsor_sec_cik, period_type, start, end, currency)
+                existing = best.get(pk)
+                if existing is not None:
+                    prev_rank, prev_filed, _ = existing
+                    # Prefer higher-precedence tag (lower rank); break ties by newer filing_date.
+                    if tag_rank > prev_rank or (tag_rank == prev_rank and filed <= prev_filed):
+                        continue
+                best[pk] = (
+                    tag_rank,
+                    filed,
+                    {
+                        "sponsor_sec_cik": sponsor_sec_cik,
+                        "sponsor": sponsor,
+                        "sponsor_ticker": sponsor_ticker,
+                        "measure_type": "reported_company_net_revenue",
+                        "period_type": period_type,
+                        "period_start": start,
+                        "period_end": end,
+                        "currency": currency,
+                        "amount": float(val),
+                        "form_type": form,
+                        "filing_date": filed,
+                        "xbrl_tag": f"{taxonomy}:{tag}",
+                        "source_name": "sec_edgar_xbrl",
+                        "source_url": source_url,
+                        "raw_snapshot_ref": raw_snapshot_ref,
+                        "fetched_at_utc": fetched_at_utc,
+                    },
+                )
+    return [entry[2] for entry in best.values()]
 
 
 def _ensure_tables(con: duckdb.DuckDBPyConnection) -> None:
@@ -201,7 +223,7 @@ def _ensure_tables(con: duckdb.DuckDBPyConnection) -> None:
             source_url VARCHAR NOT NULL,
             raw_snapshot_ref VARCHAR NOT NULL,
             fetched_at_utc VARCHAR NOT NULL,
-            PRIMARY KEY (sponsor_sec_cik, period_type, period_start, period_end)
+            PRIMARY KEY (sponsor_sec_cik, period_type, period_start, period_end, currency)
         )
         """
     )

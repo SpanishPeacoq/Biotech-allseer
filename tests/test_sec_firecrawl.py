@@ -54,10 +54,52 @@ def fake_sec_fetcher(url: str, headers: dict[str, str]) -> dict[str, Any]:
                                     "end": "2025-12-31",
                                     "val": 45000000000,
                                     "filed": "2026-02-12",
-                                }
+                                },
+                                # Quarterly fact inside a 10-K (fp=FY) must classify as fiscal_quarter
+                                {
+                                    "form": "10-K",
+                                    "fp": "FY",
+                                    "start": "2025-10-01",
+                                    "end": "2025-12-31",
+                                    "val": 12000000000,
+                                    "filed": "2026-02-12",
+                                },
+                                # 9-month YTD fact inside a Q3 10-Q must classify as fiscal_ytd
+                                {
+                                    "form": "10-Q",
+                                    "fp": "Q3",
+                                    "start": "2026-01-01",
+                                    "end": "2026-09-30",
+                                    "val": 40000000000,
+                                    "filed": "2026-10-29",
+                                },
                             ]
                         }
-                    }
+                    },
+                    # Older historical year only under 'Revenues' must be preserved, while
+                    # overlapping 2025 period must NOT override higher-precedence tag.
+                    "Revenues": {
+                        "units": {
+                            "USD": [
+                                {
+                                    "form": "10-K",
+                                    "fp": "FY",
+                                    "start": "2025-01-01",
+                                    "end": "2025-12-31",
+                                    "val": 999,
+                                    "filed": "2026-03-01",
+                                },
+                                {
+                                    "form": "10-K",
+                                    "fp": "FY",
+                                    "start": "2017-01-01",
+                                    "end": "2017-12-31",
+                                    "val": 22000000000,
+                                    "filed": "2018-02-20",
+                                },
+                            ]
+                        }
+                    },
                 }
             }
         }
@@ -124,9 +166,24 @@ class SecAndFirecrawlTests(unittest.TestCase):
             )
             self.assertEqual(first, second)
             self.assertEqual(first.filings_loaded, 2)  # 10-Q + 10-K (8-K excluded)
-            self.assertEqual(first.revenue_rows_loaded, 2)  # LLY USD + NVO DKK
+            # LLY: 2025 FY + 2025 Q4 + 2026 9M YTD + 2017 FY (from Revenues fallback) + NVO 2025 FY
+            self.assertEqual(first.revenue_rows_loaded, 5)
 
             with duckdb.connect(str(db_path)) as con:
+                lly_rows = {
+                    (r[0], r[1], r[2]): r[3]
+                    for r in con.execute(
+                        """
+                        SELECT period_type, period_start, period_end, amount
+                        FROM fact_company_revenue
+                        WHERE sponsor_ticker = 'LLY'
+                        """
+                    ).fetchall()
+                }
+                self.assertEqual(lly_rows[("fiscal_year", "2025-01-01", "2025-12-31")], 45000000000.0)
+                self.assertEqual(lly_rows[("fiscal_quarter", "2025-10-01", "2025-12-31")], 12000000000.0)
+                self.assertEqual(lly_rows[("fiscal_ytd", "2026-01-01", "2026-09-30")], 40000000000.0)
+                self.assertEqual(lly_rows[("fiscal_year", "2017-01-01", "2017-12-31")], 22000000000.0)
                 currencies = {
                     (r[0], r[1], r[2])
                     for r in con.execute(
