@@ -6,22 +6,22 @@ Open-source US biotech competitive intelligence tool built on public databases a
 
 ```bash
 # install dependencies
-# TODO
+python3 -m venv .venv && .venv/bin/pip install -e .
 
-# run locally
-# TODO
+# build the canonical GLP-1 seed registry in local DuckDB + Parquet
+.venv/bin/python -m allseer.registry --export-dir data/warehouse/parquet
 
 # run tests
-python3 tests/test_check_pr_scope.py
+.venv/bin/python -m unittest discover -s tests -v
 ```
 
 ## Common Commands
 
 | Task | Command |
 | --- | --- |
-| Install | `TODO` |
-| Run | `TODO` |
-| Test | `python3 tests/test_check_pr_scope.py` |
+| Install | `python3 -m venv .venv && .venv/bin/pip install -e .` |
+| Run | `.venv/bin/python -m allseer.registry --export-dir data/warehouse/parquet` |
+| Test | `.venv/bin/python -m unittest discover -s tests -v` |
 | Lint | `TODO` |
 | Format | `TODO` |
 

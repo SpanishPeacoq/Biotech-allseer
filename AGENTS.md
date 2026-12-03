@@ -97,13 +97,13 @@ Replace these with real project commands as soon as they exist.
 
 ```bash
 # install dependencies
-# TODO
+python3 -m venv .venv && .venv/bin/pip install -e .
 
-# run locally
-# TODO
+# run locally (build canonical GLP-1 registry in DuckDB)
+.venv/bin/python -m allseer.registry --export-dir data/warehouse/parquet
 
 # run tests
-python3 tests/test_check_pr_scope.py
+.venv/bin/python -m unittest discover -s tests -v
 
 # run lint
 # TODO
