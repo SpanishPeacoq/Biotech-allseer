@@ -27,7 +27,7 @@ Preserve nuance and intellectual depth. Simple writing should make complex ideas
 
 ## Project Mission
 
-`Biotech-allseer` is a biotech competitive intelligence tool. Detailed scope, users, and workflows will be documented in `docs/product-requirements.md` and `docs/architecture.md` once project background is provided.
+`Biotech-allseer` is an open-source US biotech competitive intelligence tool built on public databases and public company disclosures. Version 1 (`v1`) delivers a source-linked US Drug & Indication Dossier for a GLP-1 seed set using local DuckDB + Parquet storage and hybrid direct-API + Firecrawl ingestion. See `docs/product-requirements.md` and `docs/architecture.md`.
 
 ## Non-Negotiables
 
