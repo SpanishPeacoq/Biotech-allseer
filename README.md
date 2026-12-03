@@ -20,6 +20,15 @@ python3 -m venv .venv && .venv/bin/pip install -e .
 # ingest CMS Medicare Part D spending, Medicaid SDUD, and NADAC pricing
 .venv/bin/python -m allseer.connectors.cms_medicaid
 
+# ingest SEC EDGAR filings and XBRL company revenue (requires SEC_USER_AGENT env var)
+.venv/bin/python -m allseer.connectors.sec_edgar
+
+# scrape an unstructured public disclosure via Firecrawl (requires FIRECRAWL_API_KEY env var)
+.venv/bin/python -m allseer.connectors.firecrawl https://example.com --category ir_earnings
+
+# render / serve the local GLP-1 Drug & Indication Dossier and export CSV/Parquet
+.venv/bin/python -m allseer.dashboard --export-dir data/warehouse/exports --output-html data/warehouse/dossier.html
+
 # run tests
 .venv/bin/python -m unittest discover -s tests -v
 ```
@@ -33,6 +42,9 @@ python3 -m venv .venv && .venv/bin/pip install -e .
 | Ingest Trials | `.venv/bin/python -m allseer.connectors.clinicaltrials` |
 | Ingest FDA | `.venv/bin/python -m allseer.connectors.fda` |
 | Ingest CMS/Medicaid | `.venv/bin/python -m allseer.connectors.cms_medicaid` |
+| Ingest SEC EDGAR | `.venv/bin/python -m allseer.connectors.sec_edgar` |
+| Scrape Disclosure | `.venv/bin/python -m allseer.connectors.firecrawl <https-url>` |
+| Dossier & Export | `.venv/bin/python -m allseer.dashboard --export-dir data/warehouse/exports --serve` |
 | Test | `.venv/bin/python -m unittest discover -s tests -v` |
 | Lint | `TODO` |
 | Format | `TODO` |
@@ -46,6 +58,7 @@ python3 -m venv .venv && .venv/bin/pip install -e .
 ├── CLAUDE.md
 ├── CONTRIBUTING.md
 ├── SECURITY.md
+├── .env.example
 ├── .gitignore
 ├── scripts/
 │   └── check_pr_scope.py
@@ -69,8 +82,10 @@ python3 -m venv .venv && .venv/bin/pip install -e .
 
 ## Configuration
 
-Document required environment variables here. If the project needs local
-configuration, add a safe `.env.example`; never commit real credentials.
+Copy `.env.example` to `.env` (gitignored) or export variables in your shell. Never commit real credentials:
+
+- `SEC_USER_AGENT` — required by SEC EDGAR fair-access policy (e.g., `Biotech-allseer/0.1 (contact@example.com)`).
+- `FIRECRAWL_API_KEY` — required only when scraping unstructured public disclosures via `allseer.connectors.firecrawl`.
 
 ## Documentation
 
