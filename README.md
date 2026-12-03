@@ -17,11 +17,17 @@ python3 -m venv .venv && .venv/bin/pip install -e .
 # ingest FDA Drugs@FDA approvals, labels, and Orange Book patents/exclusivities
 .venv/bin/python -m allseer.connectors.fda
 
+# ingest CMS Medicare Part D spending, Medicaid SDUD, and NADAC pricing
+.venv/bin/python -m allseer.connectors.cms_medicaid
+
 # ingest SEC EDGAR filings and XBRL company revenue (requires SEC_USER_AGENT env var)
 .venv/bin/python -m allseer.connectors.sec_edgar
 
 # scrape an unstructured public disclosure via Firecrawl (requires FIRECRAWL_API_KEY env var)
 .venv/bin/python -m allseer.connectors.firecrawl https://example.com --category ir_earnings
+
+# render / serve the local GLP-1 Drug & Indication Dossier and export CSV/Parquet
+.venv/bin/python -m allseer.dashboard --export-dir data/warehouse/exports --output-html data/warehouse/dossier.html
 
 # run tests
 .venv/bin/python -m unittest discover -s tests -v
@@ -35,8 +41,10 @@ python3 -m venv .venv && .venv/bin/pip install -e .
 | Build Registry | `.venv/bin/python -m allseer.registry --export-dir data/warehouse/parquet` |
 | Ingest Trials | `.venv/bin/python -m allseer.connectors.clinicaltrials` |
 | Ingest FDA | `.venv/bin/python -m allseer.connectors.fda` |
+| Ingest CMS/Medicaid | `.venv/bin/python -m allseer.connectors.cms_medicaid` |
 | Ingest SEC EDGAR | `.venv/bin/python -m allseer.connectors.sec_edgar` |
 | Scrape Disclosure | `.venv/bin/python -m allseer.connectors.firecrawl <https-url>` |
+| Dossier & Export | `.venv/bin/python -m allseer.dashboard --export-dir data/warehouse/exports --serve` |
 | Test | `.venv/bin/python -m unittest discover -s tests -v` |
 | Lint | `TODO` |
 | Format | `TODO` |
