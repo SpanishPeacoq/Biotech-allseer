@@ -233,6 +233,26 @@ class SecAndFirecrawlTests(unittest.TestCase):
                 api_key=secret,
                 poster=fake_post,
             )
+            # Ingesting same URL for a second product + re-scraping without IDs must preserve all links
+            ingest_disclosure_url(
+                "https://investor.lilly.com/q3-2026-release",
+                source_category="ir_earnings",
+                molecule_id="mol_tirzepatide",
+                product_id="prod_zepbound",
+                publish_date="2026-10-29",
+                db_path=db_path,
+                raw_dir=raw_dir,
+                api_key=secret,
+                poster=fake_post,
+            )
+            ingest_disclosure_url(
+                "https://investor.lilly.com/q3-2026-release",
+                source_category="ir_earnings",
+                db_path=db_path,
+                raw_dir=raw_dir,
+                api_key=secret,
+                poster=fake_post,
+            )
             with duckdb.connect(str(db_path)) as con:
                 row = con.execute(
                     """
@@ -245,6 +265,15 @@ class SecAndFirecrawlTests(unittest.TestCase):
                 self.assertEqual(row[2], "ir_earnings")
                 snap_text = (raw_dir / row[3]).read_text(encoding="utf-8")
                 self.assertNotIn(secret, snap_text)
+
+                linked_products = {
+                    r[0]
+                    for r in con.execute(
+                        "SELECT product_id FROM bridge_disclosure_asset WHERE doc_id = ?",
+                        [doc_id],
+                    ).fetchall()
+                }
+                self.assertEqual(linked_products, {"prod_mounjaro", "prod_zepbound"})
 
 
 if __name__ == "__main__":

@@ -57,8 +57,6 @@ def _ensure_table(con: duckdb.DuckDBPyConnection) -> None:
         """
         CREATE TABLE IF NOT EXISTS fact_disclosure_document (
             doc_id VARCHAR PRIMARY KEY,
-            molecule_id VARCHAR,
-            product_id VARCHAR,
             source_category VARCHAR NOT NULL,
             source_url VARCHAR NOT NULL,
             title VARCHAR,
@@ -67,6 +65,17 @@ def _ensure_table(con: duckdb.DuckDBPyConnection) -> None:
             source_name VARCHAR NOT NULL,
             raw_snapshot_ref VARCHAR NOT NULL,
             fetched_at_utc VARCHAR NOT NULL
+        )
+        """
+    )
+    con.execute(
+        """
+        CREATE TABLE IF NOT EXISTS bridge_disclosure_asset (
+            doc_id VARCHAR NOT NULL,
+            molecule_id VARCHAR NOT NULL,
+            product_id VARCHAR NOT NULL,
+            linked_at_utc VARCHAR NOT NULL,
+            PRIMARY KEY (doc_id, molecule_id, product_id)
         )
         """
     )
@@ -142,12 +151,10 @@ def ingest_disclosure_url(
         con.execute(
             """
             INSERT OR REPLACE INTO fact_disclosure_document
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 doc_id,
-                molecule_id,
-                product_id,
                 source_category,
                 source_url,
                 title,
@@ -158,6 +165,14 @@ def ingest_disclosure_url(
                 fetched_at_utc,
             ),
         )
+        if molecule_id or product_id:
+            con.execute(
+                """
+                INSERT OR REPLACE INTO bridge_disclosure_asset
+                VALUES (?, ?, ?, ?)
+                """,
+                (doc_id, molecule_id or "", product_id or "", fetched_at_utc),
+            )
         con.execute("COMMIT")
     return doc_id
 
