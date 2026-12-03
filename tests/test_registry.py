@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import copy
+import json
+import os
 import tempfile
 import unittest
 from datetime import datetime
@@ -9,16 +11,17 @@ from pathlib import Path
 import duckdb
 
 from allseer.registry import (
-    DEFAULT_SEED_PATH,
     build_registry,
+    default_db_path,
     load_seed_data,
+    main,
     validate_seed_data,
 )
 
 
 class RegistryTests(unittest.TestCase):
     def test_seed_data_loads_expected_glp1_universe(self) -> None:
-        data = load_seed_data(DEFAULT_SEED_PATH)
+        data = load_seed_data()
         mol_ids = {m["molecule_id"] for m in data["molecules"]}
         self.assertEqual(len(mol_ids), 8)
         self.assertIn("mol_semaglutide", mol_ids)
@@ -32,8 +35,8 @@ class RegistryTests(unittest.TestCase):
             db_path = tmp_path / "allseer.duckdb"
             export_dir = tmp_path / "parquet"
 
-            first = build_registry(DEFAULT_SEED_PATH, db_path, export_dir)
-            second = build_registry(DEFAULT_SEED_PATH, db_path, export_dir)
+            first = build_registry(None, db_path, export_dir)
+            second = build_registry(None, db_path, export_dir)
             self.assertEqual(first, second)
             self.assertEqual(first.molecules, 8)
             self.assertEqual(first.products, 12)
@@ -82,14 +85,44 @@ class RegistryTests(unittest.TestCase):
                     ).fetchone()[0]
                     self.assertGreater(count, 0)
 
+    def test_cli_works_from_arbitrary_working_directory_with_packaged_seed(self) -> None:
+        orig_cwd = Path.cwd()
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            try:
+                os.chdir(tmp_path)
+                self.assertEqual(
+                    default_db_path(),
+                    tmp_path / "data" / "warehouse" / "allseer.duckdb",
+                )
+                rc = main([])
+                self.assertEqual(rc, 0)
+                self.assertTrue(default_db_path().exists())
+            finally:
+                os.chdir(orig_cwd)
+
+    def test_explicit_external_seed_path_overrides_packaged_default(self) -> None:
+        custom = copy.deepcopy(load_seed_data())
+        custom["molecules"] = custom["molecules"][:1]
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            seed_file = tmp_path / "custom_seed.json"
+            seed_file.write_text(json.dumps(custom), encoding="utf-8")
+            db_path = tmp_path / "custom.duckdb"
+            counts = build_registry(seed_file, db_path)
+            self.assertEqual(counts.molecules, 1)
+            with duckdb.connect(str(db_path)) as con:
+                ref = con.execute("SELECT source_ref FROM dim_molecule LIMIT 1").fetchone()[0]
+                self.assertEqual(ref, "custom_seed.json")
+
     def test_validate_rejects_duplicate_molecule_id(self) -> None:
-        data = copy.deepcopy(load_seed_data(DEFAULT_SEED_PATH))
+        data = copy.deepcopy(load_seed_data())
         data["molecules"].append(copy.deepcopy(data["molecules"][0]))
         with self.assertRaises(ValueError):
             validate_seed_data(data)
 
     def test_validate_rejects_invalid_pathway(self) -> None:
-        data = copy.deepcopy(load_seed_data(DEFAULT_SEED_PATH))
+        data = copy.deepcopy(load_seed_data())
         data["molecules"][0]["regulatory_pathway"] = "INVALID"
         with self.assertRaises(ValueError):
             validate_seed_data(data)

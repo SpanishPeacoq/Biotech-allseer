@@ -6,14 +6,18 @@ import argparse
 import json
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from importlib import resources
 from pathlib import Path
 from typing import Any
 
 import duckdb
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_SEED_PATH = REPO_ROOT / "data" / "seed" / "glp1_assets.json"
-DEFAULT_DB_PATH = REPO_ROOT / "data" / "warehouse" / "allseer.duckdb"
+DEFAULT_SEED_RESOURCE = "glp1_assets.json"
+
+
+def default_db_path() -> Path:
+    return Path.cwd() / "data" / "warehouse" / "allseer.duckdb"
+
 
 REQUIRED_MOLECULE_FIELDS = (
     "molecule_id",
@@ -46,8 +50,16 @@ class RegistryCounts:
     aliases: int
 
 
-def load_seed_data(seed_path: Path = DEFAULT_SEED_PATH) -> dict[str, Any]:
-    raw = json.loads(seed_path.read_text(encoding="utf-8"))
+def load_seed_data(seed_path: Path | None = None) -> dict[str, Any]:
+    if seed_path is None:
+        text = (
+            resources.files("allseer")
+            .joinpath("seed", DEFAULT_SEED_RESOURCE)
+            .read_text(encoding="utf-8")
+        )
+    else:
+        text = seed_path.read_text(encoding="utf-8")
+    raw = json.loads(text)
     if not isinstance(raw, dict) or not isinstance(raw.get("molecules"), list):
         raise ValueError("Seed file must contain a top-level 'molecules' list.")
     validate_seed_data(raw)
@@ -92,14 +104,17 @@ def validate_seed_data(data: dict[str, Any]) -> None:
 
 
 def build_registry(
-    seed_path: Path = DEFAULT_SEED_PATH,
-    db_path: Path = DEFAULT_DB_PATH,
+    seed_path: Path | None = None,
+    db_path: Path | None = None,
     export_dir: Path | None = None,
 ) -> RegistryCounts:
     data = load_seed_data(seed_path)
+    resolved_db_path = db_path if db_path is not None else default_db_path()
     loaded_at_utc = datetime.now(timezone.utc).isoformat()
     source_name = "seed_registry"
-    source_ref = seed_path.name
+    source_ref = (
+        seed_path.name if seed_path is not None else f"allseer/seed/{DEFAULT_SEED_RESOURCE}"
+    )
 
     molecule_rows: list[tuple[Any, ...]] = []
     product_rows: list[tuple[Any, ...]] = []
@@ -163,8 +178,8 @@ def build_registry(
             for label in prod["sec_revenue_labels"]:
                 add_alias(mol_id, prod_id, "sec_revenue_label", label)
 
-    db_path.parent.mkdir(parents=True, exist_ok=True)
-    with duckdb.connect(str(db_path)) as con:
+    resolved_db_path.parent.mkdir(parents=True, exist_ok=True)
+    with duckdb.connect(str(resolved_db_path)) as con:
         con.execute("BEGIN TRANSACTION")
         con.execute(
             """
@@ -244,15 +259,16 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Build canonical GLP-1 seed registry tables in DuckDB."
     )
-    parser.add_argument("--seed", type=Path, default=DEFAULT_SEED_PATH)
-    parser.add_argument("--db", type=Path, default=DEFAULT_DB_PATH)
+    parser.add_argument("--seed", type=Path, default=None)
+    parser.add_argument("--db", type=Path, default=None)
     parser.add_argument("--export-dir", type=Path, default=None)
     args = parser.parse_args(argv)
 
-    counts = build_registry(args.seed, args.db, args.export_dir)
+    target_db = args.db if args.db is not None else default_db_path()
+    counts = build_registry(args.seed, target_db, args.export_dir)
     print(
         f"Loaded {counts.molecules} molecules, {counts.products} products, "
-        f"and {counts.aliases} aliases into {args.db}"
+        f"and {counts.aliases} aliases into {target_db}"
     )
     return 0
 
