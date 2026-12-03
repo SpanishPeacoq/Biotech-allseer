@@ -11,6 +11,9 @@ python3 -m venv .venv && .venv/bin/pip install -e .
 # build the canonical GLP-1 seed registry in local DuckDB + Parquet
 .venv/bin/python -m allseer.registry --export-dir data/warehouse/parquet
 
+# ingest ClinicalTrials.gov v2 studies for the GLP-1 seed set
+.venv/bin/python -m allseer.connectors.clinicaltrials
+
 # run tests
 .venv/bin/python -m unittest discover -s tests -v
 ```
@@ -20,7 +23,8 @@ python3 -m venv .venv && .venv/bin/pip install -e .
 | Task | Command |
 | --- | --- |
 | Install | `python3 -m venv .venv && .venv/bin/pip install -e .` |
-| Run | `.venv/bin/python -m allseer.registry --export-dir data/warehouse/parquet` |
+| Build Registry | `.venv/bin/python -m allseer.registry --export-dir data/warehouse/parquet` |
+| Ingest Trials | `.venv/bin/python -m allseer.connectors.clinicaltrials` |
 | Test | `.venv/bin/python -m unittest discover -s tests -v` |
 | Lint | `TODO` |
 | Format | `TODO` |
