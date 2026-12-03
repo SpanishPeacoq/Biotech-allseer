@@ -26,6 +26,7 @@ EXPORTABLE_TABLES = (
     "fact_sec_filing",
     "fact_company_revenue",
     "fact_disclosure_document",
+    "bridge_disclosure_asset",
 )
 
 
@@ -158,9 +159,16 @@ def load_dossier_data(db_path: Path | None = None) -> dict[str, Any]:
                 rev_by_cik.setdefault(r["sponsor_sec_cik"], []).append(r)
 
         disclosures_by_mol: dict[str, list[dict[str, Any]]] = {}
-        if "fact_disclosure_document" in tables:
+        if {"fact_disclosure_document", "bridge_disclosure_asset"} <= tables:
             for r in _query_dicts(
-                con, "SELECT * FROM fact_disclosure_document ORDER BY fetched_at_utc DESC"
+                con,
+                """
+                SELECT b.molecule_id, d.doc_id, d.source_category, d.source_url,
+                       d.title, d.publish_date, d.markdown_excerpt, d.fetched_at_utc
+                FROM bridge_disclosure_asset b
+                JOIN fact_disclosure_document d ON b.doc_id = d.doc_id
+                ORDER BY d.fetched_at_utc DESC
+                """,
             ):
                 key = r.get("molecule_id") or "_general"
                 disclosures_by_mol.setdefault(key, []).append(r)
@@ -192,6 +200,17 @@ def load_dossier_data(db_path: Path | None = None) -> dict[str, Any]:
         sdud_rows = [s for s in mol_spend if s["program"] == "medicaid_sdud"]
         sdud_total = sum(s["total_amount_usd"] or 0.0 for s in sdud_rows) if sdud_rows else None
 
+        distinct_patents = {
+            e["code_or_patent_no"]
+            for e in mol_excl
+            if e["record_type"] == "orange_book_patent"
+        }
+        distinct_generics = {
+            e["code_or_patent_no"]
+            for e in mol_excl
+            if e["record_type"] == "orange_book_generic_anda"
+        }
+
         dossiers.append(
             {
                 "molecule": mol,
@@ -200,12 +219,8 @@ def load_dossier_data(db_path: Path | None = None) -> dict[str, Any]:
                 "phase3_count": sum(1 for t in mol_trials if "PHASE3" in (t.get("phases") or "")),
                 "approvals": mol_approvals,
                 "exclusivities": mol_excl,
-                "patent_count": sum(
-                    1 for e in mol_excl if e["record_type"] == "orange_book_patent"
-                ),
-                "generic_anda_count": sum(
-                    1 for e in mol_excl if e["record_type"] == "orange_book_generic_anda"
-                ),
+                "patent_count": len(distinct_patents),
+                "generic_anda_count": len(distinct_generics),
                 "spending": mol_spend,
                 "latest_part_d_year": latest_part_d_year[:4] if latest_part_d_year else None,
                 "latest_part_d_total_usd": latest_part_d_total,
@@ -306,6 +321,15 @@ def render_dossier_html(data: dict[str, Any]) -> str:
             for a in d["approvals"]
         ) or "<tr><td colspan='6' class='muted'>No FDA approval records (investigational or not yet ingested).</td></tr>"
 
+        # Patents, Exclusivities & Generic ANDAs (top 20)
+        excl_rows = "".join(
+            f"<tr><td>{_esc(e['fda_application_no'])}</td><td><span class='badge'>{_esc(e['record_type'])}</span></td>"
+            f"<td>{_esc(e['code_or_patent_no'])}</td><td>{_esc(e['expiration_date'] or '—')}</td>"
+            f"<td>{_esc(e['detail'] or '—')}</td>"
+            f"<td><a href='{_esc(_safe_https_url(e['source_url']))}' target='_blank' rel='noopener'>FDA Source</a></td></tr>"
+            for e in d["exclusivities"][:20]
+        ) or "<tr><td colspan='6' class='muted'>No Orange Book / Purple Book patent or exclusivity records loaded.</td></tr>"
+
         # Trials (top 12)
         trial_rows = "".join(
             f"<tr><td><a href='{_esc(_safe_https_url(t['source_url']))}' target='_blank' rel='noopener'>{_esc(t['nct_id'])}</a></td>"
@@ -346,6 +370,8 @@ def render_dossier_html(data: dict[str, Any]) -> str:
               </div>
               <h3>FDA Approvals & Labels</h3>
               <table><thead><tr><th>Brand</th><th>App #</th><th>Orig Approval</th><th>Supplements</th><th>Label Excerpt</th><th>Source</th></tr></thead><tbody>{appr_rows}</tbody></table>
+              <h3>FDA Patents, Exclusivities & Generic ANDAs ({d['patent_count']} distinct patents, {d['generic_anda_count']} generic ANDAs)</h3>
+              <table><thead><tr><th>App #</th><th>Type</th><th>Patent / Code / ANDA</th><th>Expiration / Approval Date</th><th>Use Code / Applicant</th><th>Source</th></tr></thead><tbody>{excl_rows}</tbody></table>
               <h3>Clinical Pipeline (ClinicalTrials.gov — Top 12 of {len(d['trials'])})</h3>
               <table><thead><tr><th>NCT ID</th><th>Phase</th><th>Status</th><th>Title</th><th>Registry Primary Completion</th><th>Announced Readout</th></tr></thead><tbody>{trial_rows}</tbody></table>
               <h3>US Public Spending (Gross — Not Manufacturer Net Revenue)</h3>

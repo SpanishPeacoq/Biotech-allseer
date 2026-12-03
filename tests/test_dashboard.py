@@ -52,6 +52,32 @@ class DashboardTests(unittest.TestCase):
                 ).fetchone()[0]
                 self.assertEqual(pq_count, 8)
 
+    def test_patent_counts_deduplicate_use_codes_and_render_exclusivity_section(self) -> None:
+        from test_fda import fake_openfda_fetch, make_orange_book_zip
+        from allseer.connectors.fda import ingest_fda_regulatory
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            db_path = tmp_path / "allseer.duckdb"
+            build_registry(db_path=db_path)
+            ob_bytes = make_orange_book_zip()
+            ingest_fda_regulatory(
+                db_path=db_path,
+                raw_dir=tmp_path / "raw_fda",
+                json_fetcher=fake_openfda_fetch,
+                bytes_fetcher=lambda _u: ob_bytes,
+            )
+            data = load_dossier_data(db_path)
+            sema = next(d for d in data["dossiers"] if d["molecule"]["molecule_id"] == "mol_semaglutide")
+            # Patent 8129343 appears twice with U-3170 and U-3880 -> must count as 1 distinct patent
+            self.assertEqual(sema["patent_count"], 1)
+            html_doc = render_dossier_html(data)
+            self.assertIn("FDA Patents, Exclusivities & Generic ANDAs", html_doc)
+            self.assertIn("8129343", html_doc)
+            self.assertIn("U-3170", html_doc)
+            self.assertIn("U-3880", html_doc)
+            self.assertIn("I-930", html_doc)
+
     def test_load_dossier_raises_without_registry(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "empty.duckdb"
