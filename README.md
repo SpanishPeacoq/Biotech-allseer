@@ -1,6 +1,6 @@
 # Biotech-allseer
 
-Biotech competitive intelligence tool. Requirements, data sources, and architecture will be defined as project discovery proceeds.
+Open-source US biotech competitive intelligence tool built on public databases and public company disclosures. Version 1 (`v1`) builds a source-linked US Drug & Indication Dossier for a GLP-1 seed set using local DuckDB + Parquet storage and hybrid direct-API + Firecrawl ingestion.
 
 ## Quick Start
 
@@ -46,7 +46,8 @@ python3 tests/test_check_pr_scope.py
 │   ├── lessons-learned.md
 │   └── adr/
 │       ├── 0001-record-project-baseline.md
-│       └── 0002-adopt-agent-operating-model.md
+│       ├── 0002-adopt-agent-operating-model.md
+│       └── 0003-local-duckdb-and-hybrid-ingestion.md
 └── .github/
     ├── pull_request_template.md
     ├── pr-scope.json
