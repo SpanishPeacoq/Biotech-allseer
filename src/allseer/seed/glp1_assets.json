@@ -1,0 +1,222 @@
+{
+  "schema_version": "1.0",
+  "therapeutic_area": "GLP-1 / Incretin",
+  "molecules": [
+    {
+      "molecule_id": "mol_semaglutide",
+      "inn_name": "semaglutide",
+      "mechanism_class": "GLP-1 receptor agonist",
+      "sponsor": "Novo Nordisk A/S",
+      "sponsor_ticker": "NVO",
+      "sponsor_sec_cik": "0000353278",
+      "sec_filing_type": "20-F/6-K",
+      "reporting_currency": "DKK",
+      "regulatory_pathway": "NDA",
+      "marketing_status": "marketed",
+      "ctgov_aliases": ["semaglutide", "NN9535", "NN9924", "Ozempic", "Wegovy", "Rybelsus"],
+      "products": [
+        {
+          "product_id": "prod_ozempic",
+          "brand_name": "Ozempic",
+          "route": "subcutaneous",
+          "fda_application_no": "NDA209637",
+          "primary_indications": ["Type 2 diabetes", "Cardiovascular risk reduction", "Chronic kidney disease"],
+          "sec_revenue_labels": ["Ozempic"]
+        },
+        {
+          "product_id": "prod_rybelsus",
+          "brand_name": "Rybelsus",
+          "route": "oral",
+          "fda_application_no": "NDA213051",
+          "primary_indications": ["Type 2 diabetes"],
+          "sec_revenue_labels": ["Rybelsus"]
+        },
+        {
+          "product_id": "prod_wegovy",
+          "brand_name": "Wegovy",
+          "route": "subcutaneous",
+          "fda_application_no": "NDA215256",
+          "primary_indications": ["Chronic weight management", "Cardiovascular risk reduction"],
+          "sec_revenue_labels": ["Wegovy"]
+        }
+      ]
+    },
+    {
+      "molecule_id": "mol_tirzepatide",
+      "inn_name": "tirzepatide",
+      "mechanism_class": "GIP/GLP-1 dual receptor agonist",
+      "sponsor": "Eli Lilly and Company",
+      "sponsor_ticker": "LLY",
+      "sponsor_sec_cik": "0000059478",
+      "sec_filing_type": "10-K/10-Q",
+      "reporting_currency": "USD",
+      "regulatory_pathway": "NDA",
+      "marketing_status": "marketed",
+      "ctgov_aliases": ["tirzepatide", "LY3298176", "Mounjaro", "Zepbound"],
+      "products": [
+        {
+          "product_id": "prod_mounjaro",
+          "brand_name": "Mounjaro",
+          "route": "subcutaneous",
+          "fda_application_no": "NDA215866",
+          "primary_indications": ["Type 2 diabetes"],
+          "sec_revenue_labels": ["Mounjaro"]
+        },
+        {
+          "product_id": "prod_zepbound",
+          "brand_name": "Zepbound",
+          "route": "subcutaneous",
+          "fda_application_no": "NDA217806",
+          "primary_indications": ["Chronic weight management", "Obstructive sleep apnea"],
+          "sec_revenue_labels": ["Zepbound"]
+        }
+      ]
+    },
+    {
+      "molecule_id": "mol_liraglutide",
+      "inn_name": "liraglutide",
+      "mechanism_class": "GLP-1 receptor agonist",
+      "sponsor": "Novo Nordisk A/S",
+      "sponsor_ticker": "NVO",
+      "sponsor_sec_cik": "0000353278",
+      "sec_filing_type": "20-F/6-K",
+      "reporting_currency": "DKK",
+      "regulatory_pathway": "NDA",
+      "marketing_status": "marketed_with_generics",
+      "ctgov_aliases": ["liraglutide", "NN2211", "Victoza", "Saxenda"],
+      "products": [
+        {
+          "product_id": "prod_victoza",
+          "brand_name": "Victoza",
+          "route": "subcutaneous",
+          "fda_application_no": "NDA022341",
+          "primary_indications": ["Type 2 diabetes", "Cardiovascular risk reduction"],
+          "sec_revenue_labels": ["Victoza"]
+        },
+        {
+          "product_id": "prod_saxenda",
+          "brand_name": "Saxenda",
+          "route": "subcutaneous",
+          "fda_application_no": "NDA206321",
+          "primary_indications": ["Chronic weight management"],
+          "sec_revenue_labels": ["Saxenda"]
+        }
+      ]
+    },
+    {
+      "molecule_id": "mol_dulaglutide",
+      "inn_name": "dulaglutide",
+      "mechanism_class": "GLP-1 receptor agonist",
+      "sponsor": "Eli Lilly and Company",
+      "sponsor_ticker": "LLY",
+      "sponsor_sec_cik": "0000059478",
+      "sec_filing_type": "10-K/10-Q",
+      "reporting_currency": "USD",
+      "regulatory_pathway": "BLA",
+      "marketing_status": "marketed",
+      "ctgov_aliases": ["dulaglutide", "LY2189265", "Trulicity"],
+      "products": [
+        {
+          "product_id": "prod_trulicity",
+          "brand_name": "Trulicity",
+          "route": "subcutaneous",
+          "fda_application_no": "BLA125469",
+          "primary_indications": ["Type 2 diabetes", "Cardiovascular risk reduction"],
+          "sec_revenue_labels": ["Trulicity"]
+        }
+      ]
+    },
+    {
+      "molecule_id": "mol_retatrutide",
+      "inn_name": "retatrutide",
+      "mechanism_class": "GIP/GLP-1/glucagon triple receptor agonist",
+      "sponsor": "Eli Lilly and Company",
+      "sponsor_ticker": "LLY",
+      "sponsor_sec_cik": "0000059478",
+      "sec_filing_type": "10-K/10-Q",
+      "reporting_currency": "USD",
+      "regulatory_pathway": "NDA",
+      "marketing_status": "investigational",
+      "ctgov_aliases": ["retatrutide", "LY3437943", "LY-3437943"],
+      "products": [
+        {
+          "product_id": "prod_retatrutide_pipeline",
+          "brand_name": "retatrutide (investigational)",
+          "route": "subcutaneous",
+          "fda_application_no": null,
+          "primary_indications": ["Obesity", "Type 2 diabetes", "MASLD"],
+          "sec_revenue_labels": []
+        }
+      ]
+    },
+    {
+      "molecule_id": "mol_orforglipron",
+      "inn_name": "orforglipron",
+      "mechanism_class": "Oral non-peptide GLP-1 receptor agonist",
+      "sponsor": "Eli Lilly and Company",
+      "sponsor_ticker": "LLY",
+      "sponsor_sec_cik": "0000059478",
+      "sec_filing_type": "10-K/10-Q",
+      "reporting_currency": "USD",
+      "regulatory_pathway": "NDA",
+      "marketing_status": "investigational",
+      "ctgov_aliases": ["orforglipron", "LY3502970", "LY-3502970"],
+      "products": [
+        {
+          "product_id": "prod_orforglipron_pipeline",
+          "brand_name": "orforglipron (investigational)",
+          "route": "oral",
+          "fda_application_no": null,
+          "primary_indications": ["Obesity", "Type 2 diabetes"],
+          "sec_revenue_labels": []
+        }
+      ]
+    },
+    {
+      "molecule_id": "mol_cagrisema",
+      "inn_name": "cagrilintide/semaglutide",
+      "mechanism_class": "Amylin/GLP-1 fixed-dose combination",
+      "sponsor": "Novo Nordisk A/S",
+      "sponsor_ticker": "NVO",
+      "sponsor_sec_cik": "0000353278",
+      "sec_filing_type": "20-F/6-K",
+      "reporting_currency": "DKK",
+      "regulatory_pathway": "NDA",
+      "marketing_status": "investigational",
+      "ctgov_aliases": ["CagriSema", "cagrilintide", "NNC0174-0833"],
+      "products": [
+        {
+          "product_id": "prod_cagrisema_pipeline",
+          "brand_name": "CagriSema (investigational)",
+          "route": "subcutaneous",
+          "fda_application_no": null,
+          "primary_indications": ["Obesity", "Type 2 diabetes"],
+          "sec_revenue_labels": []
+        }
+      ]
+    },
+    {
+      "molecule_id": "mol_maridebart_cafraglutide",
+      "inn_name": "maridebart cafraglutide",
+      "mechanism_class": "GIP receptor antagonist / GLP-1 receptor agonist conjugate",
+      "sponsor": "Amgen Inc.",
+      "sponsor_ticker": "AMGN",
+      "sponsor_sec_cik": "0000318154",
+      "sec_filing_type": "10-K/10-Q",
+      "reporting_currency": "USD",
+      "regulatory_pathway": "BLA",
+      "marketing_status": "investigational",
+      "ctgov_aliases": ["maridebart cafraglutide", "MariTide", "AMG 133", "AMG-133"],
+      "products": [
+        {
+          "product_id": "prod_maritide_pipeline",
+          "brand_name": "MariTide (investigational)",
+          "route": "subcutaneous",
+          "fda_application_no": null,
+          "primary_indications": ["Obesity", "Type 2 diabetes"],
+          "sec_revenue_labels": []
+        }
+      ]
+    }
+  ]
+}

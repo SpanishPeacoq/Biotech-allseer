@@ -16,9 +16,9 @@ The system is a local-first Python data pipeline backed by **DuckDB** and **Parq
 
 | Component | Responsibility | Notes |
 | --- | --- | --- |
-| `data/seed/` | Versioned canonical registry of GLP-1 seed molecules, brands, sponsors, and cross-source aliases (`PRD-001`) | Checked into git; human-auditable YAML/JSON/CSV |
+| `src/allseer/seed/` | Versioned canonical registry of GLP-1 seed molecules, brands, sponsors, and cross-source aliases (`PRD-001`) | Packaged resource checked into git; human-auditable JSON |
 | `data/raw/` | Unmodified downloaded API JSON, bulk CSV/ZIP files, and Firecrawl Markdown/JSON snapshots | Gitignored local lake; timestamped for provenance |
-| `data/warehouse/` | Local DuckDB database (`allseer.duckdb`) and exported Parquet tables | Gitignored; rebuilt idempotently from `data/seed/` + `data/raw/` |
+| `data/warehouse/` | Local DuckDB database (`allseer.duckdb`) and exported Parquet tables | Gitignored; rebuilt idempotently from `src/allseer/seed/` + `data/raw/` |
 | `src/allseer/connectors/` | Source-specific fetchers: direct HTTP clients for structured APIs/bulk files, plus a Firecrawl client for unstructured web/PDF pages | One connector module per source |
 | `src/allseer/normalize/` | Entity resolution, schema validation, unit/currency/period normalization, and DuckDB loading | Enforces `PRD-NFR-001` provenance and measure separation |
 | `src/allseer/dashboard/` | Lightweight local web UI and CSV/Parquet export commands (`PRD-006`) | Reads directly from DuckDB / Parquet |
@@ -35,7 +35,7 @@ Structured US Public APIs / Bulk Files          Unstructured Web / PDF Disclosur
                 data/raw/  (raw snapshots + fetch metadata in UTC)
                                       |
                                       v
-         src/allseer/normalize/ + data/seed/ (canonical entity resolution)
+      src/allseer/normalize/ + src/allseer/seed/ (canonical entity resolution)
                                       |
                                       v
            data/warehouse/allseer.duckdb  +  Parquet / CSV exports

@@ -31,9 +31,9 @@ Record the actual role assignments for this project here:
 | Role | Assigned to | GitHub identity |
 | --- | --- | --- |
 | Owner | SpanishPeacoq | `@SpanishPeacoq` |
-| Builder | TODO | TODO |
-| Reviewer | TODO | TODO |
-| Operator | TODO | TODO |
+| Builder | Antigravity / Claude (cross-vendor with Reviewer) | Project PR author |
+| Reviewer | Codex (automatic PR reviewer) | `chatgpt-codex-connector` |
+| Operator | TBD (local-only in v1) | TBD |
 
 ## Work Flow
 

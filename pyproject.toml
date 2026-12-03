@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "biotech-allseer"
+version = "0.1.0"
+description = "Open-source US biotech competitive intelligence dossier built on public databases."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "duckdb>=1.1.0",
+]
+
+[project.scripts]
+allseer-registry = "allseer.registry:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+allseer = ["seed/*.json"]
