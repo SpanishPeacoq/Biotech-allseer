@@ -246,7 +246,9 @@ def ingest_clinical_trials(
     resolved_db = db_path if db_path is not None else default_db_path()
     resolved_raw = raw_dir if raw_dir is not None else default_raw_dir()
     resolved_raw.mkdir(parents=True, exist_ok=True)
-    fetched_at_utc = datetime.now(timezone.utc).isoformat()
+    fetched_dt = datetime.now(timezone.utc)
+    fetched_at_utc = fetched_dt.isoformat()
+    run_stamp = fetched_dt.strftime("%Y%m%dT%H%M%S%fZ")
 
     with duckdb.connect(str(resolved_db)) as con:
         mol_aliases = load_molecule_queries(con, molecule_id)
@@ -254,6 +256,7 @@ def ingest_clinical_trials(
 
         trials_by_nct: dict[str, dict[str, Any]] = {}
         links: list[tuple[str, str, str, str, str]] = []
+        pending_snapshots: list[tuple[Path, dict[str, Any]]] = []
 
         for mol_id, aliases in mol_aliases.items():
             query_intr = build_intervention_query(aliases)
@@ -263,7 +266,7 @@ def ingest_clinical_trials(
                 max_pages=max_pages,
                 fetcher=fetcher,
             )
-            snapshot_file = resolved_raw / f"{mol_id}_raw.json"
+            snapshot_file = resolved_raw / f"{mol_id}_{run_stamp}.json"
             snapshot_payload = {
                 "molecule_id": mol_id,
                 "query_intr": query_intr,
@@ -272,7 +275,7 @@ def ingest_clinical_trials(
                 "study_count": len(studies),
                 "studies": studies,
             }
-            snapshot_file.write_text(json.dumps(snapshot_payload, indent=2), encoding="utf-8")
+            pending_snapshots.append((snapshot_file, snapshot_payload))
 
             seen_nct_for_mol: set[str] = set()
             for study in studies:
@@ -288,6 +291,12 @@ def ingest_clinical_trials(
                 if nct_id not in seen_nct_for_mol:
                     seen_nct_for_mol.add(nct_id)
                     links.append((nct_id, mol_id, query_intr, SOURCE_NAME, fetched_at_utc))
+
+        # Write immutable per-run snapshots only after all fetches succeed.
+        for snapshot_file, snapshot_payload in pending_snapshots:
+            snapshot_file.write_text(
+                json.dumps(snapshot_payload, indent=2), encoding="utf-8"
+            )
 
         con.execute("BEGIN TRANSACTION")
         if molecule_id is None:
@@ -311,6 +320,13 @@ def ingest_clinical_trials(
             con.executemany(
                 "INSERT OR REPLACE INTO bridge_trial_molecule VALUES (?, ?, ?, ?, ?)",
                 links,
+            )
+        if molecule_id is not None:
+            con.execute(
+                """
+                DELETE FROM fact_clinical_trial
+                WHERE nct_id NOT IN (SELECT DISTINCT nct_id FROM bridge_trial_molecule)
+                """
             )
         con.execute("COMMIT")
 

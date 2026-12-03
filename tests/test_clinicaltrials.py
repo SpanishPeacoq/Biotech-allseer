@@ -139,9 +139,9 @@ class ClinicalTrialsConnectorTests(unittest.TestCase):
             # shared trial linked to both semaglutide and tirzepatide + 1 retatrutide link
             self.assertEqual(first.links_loaded, 3)
 
-            snapshot = raw_dir / "mol_retatrutide_raw.json"
-            self.assertTrue(snapshot.exists())
-            snap_data = json.loads(snapshot.read_text(encoding="utf-8"))
+            snapshots = sorted(raw_dir.glob("mol_retatrutide_*.json"))
+            self.assertEqual(len(snapshots), 2)
+            snap_data = json.loads(snapshots[-1].read_text(encoding="utf-8"))
             self.assertEqual(snap_data["study_count"], 1)
 
             with duckdb.connect(str(db_path)) as con:
@@ -174,6 +174,81 @@ class ClinicalTrialsConnectorTests(unittest.TestCase):
                     "SELECT COUNT(*) FROM bridge_trial_molecule"
                 ).fetchone()[0]
                 self.assertEqual(remaining_links, 3)
+
+    def test_failed_mid_run_refresh_preserves_committed_snapshots(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            db_path = tmp_path / "allseer.duckdb"
+            raw_dir = tmp_path / "raw"
+            build_registry(db_path=db_path)
+
+            orig = sample_study("NCT01110001", title="Original CagriSema Trial")
+            ingest_clinical_trials(
+                db_path=db_path,
+                raw_dir=raw_dir,
+                fetcher=lambda url: {"studies": [orig]} if "CagriSema" in url else {"studies": []},
+            )
+            with duckdb.connect(str(db_path)) as con:
+                committed_ref = con.execute(
+                    "SELECT raw_snapshot_ref FROM fact_clinical_trial WHERE nct_id = 'NCT01110001'"
+                ).fetchone()[0]
+            committed_text = (raw_dir / committed_ref).read_text(encoding="utf-8")
+
+            def failing_fetch(url: str) -> dict[str, Any]:
+                if "CagriSema" in url:
+                    return {"studies": [sample_study("NCT09999999", title="Replacement")]}
+                raise OSError("Simulated mid-run network failure")
+
+            with self.assertRaises(OSError):
+                ingest_clinical_trials(
+                    db_path=db_path, raw_dir=raw_dir, fetcher=failing_fetch
+                )
+
+            # Committed snapshot file and DB row remain intact
+            self.assertEqual(
+                (raw_dir / committed_ref).read_text(encoding="utf-8"), committed_text
+            )
+            with duckdb.connect(str(db_path)) as con:
+                ncts = {
+                    row[0]
+                    for row in con.execute("SELECT nct_id FROM fact_clinical_trial").fetchall()
+                }
+                self.assertEqual(ncts, {"NCT01110001"})
+
+    def test_single_molecule_refresh_prunes_orphans_but_keeps_shared_trials(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            db_path = tmp_path / "allseer.duckdb"
+            raw_dir = tmp_path / "raw"
+            build_registry(db_path=db_path)
+
+            shared = sample_study("NCT07770001", title="Shared Semaglutide+Tirzepatide")
+            sema_only = sample_study("NCT07770002", title="Semaglutide Only")
+
+            def initial_fetch(url: str) -> dict[str, Any]:
+                if "semaglutide" in url:
+                    return {"studies": [shared, sema_only]}
+                if "tirzepatide" in url:
+                    return {"studies": [shared]}
+                return {"studies": []}
+
+            ingest_clinical_trials(db_path=db_path, raw_dir=raw_dir, fetcher=initial_fetch)
+
+            # Refresh only semaglutide with empty results:
+            # - sema_only has no remaining links -> must be pruned from fact_clinical_trial
+            # - shared is still linked to tirzepatide -> must be preserved (lookalike test)
+            ingest_clinical_trials(
+                db_path=db_path,
+                raw_dir=raw_dir,
+                molecule_id="mol_semaglutide",
+                fetcher=lambda _url: {"studies": []},
+            )
+            with duckdb.connect(str(db_path)) as con:
+                ncts = {
+                    row[0]
+                    for row in con.execute("SELECT nct_id FROM fact_clinical_trial").fetchall()
+                }
+                self.assertEqual(ncts, {"NCT07770001"})
 
     def test_ingest_raises_clear_error_without_registry(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
