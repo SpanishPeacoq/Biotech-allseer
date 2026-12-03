@@ -27,6 +27,7 @@ def make_orange_book_zip() -> bytes:
             "Appl_Type~Appl_No~Product_No~Patent_No~Patent_Expire_Date_Text~"
             "Drug_Substance_Flag~Drug_Product_Flag~Patent_Use_Code~Delist_Flag~Submission_Date\n"
             "N~215256~001~8129343~Dec 5, 2031~Y~Y~U-3170~~\n"
+            "N~215256~001~8129343~Dec 5, 2031~Y~Y~U-3880~~\n"
             "N~999999~001~1111111~Jan 1, 2030~Y~Y~~~\n",
         )
         zf.writestr(
@@ -115,7 +116,7 @@ class FdaConnectorTests(unittest.TestCase):
             tmp_path = Path(tmp)
             db_path = tmp_path / "allseer.duckdb"
             raw_dir = tmp_path / "raw_fda"
-            purple_csv = tmp_path / "purple_book.csv"
+            purple_csv = tmp_path / "external_purple_book.csv"
             purple_csv.write_text(
                 "BLA Number,Proper Name,Exclusivity Expiration Date\n"
                 "125469,dulaglutide,09/18/2026\n"
@@ -124,25 +125,37 @@ class FdaConnectorTests(unittest.TestCase):
             )
             build_registry(db_path=db_path)
             ob_bytes = make_orange_book_zip()
+            seen_label_urls: list[str] = []
+
+            def tracking_fetch(url: str) -> dict[str, Any] | None:
+                if "label.json" in url:
+                    seen_label_urls.append(url)
+                return fake_openfda_fetch(url)
 
             first = ingest_fda_regulatory(
                 db_path=db_path,
                 raw_dir=raw_dir,
                 purple_book_csv=purple_csv,
-                json_fetcher=fake_openfda_fetch,
+                json_fetcher=tracking_fetch,
                 bytes_fetcher=lambda _url: ob_bytes,
             )
             second = ingest_fda_regulatory(
                 db_path=db_path,
                 raw_dir=raw_dir,
                 purple_book_csv=purple_csv,
-                json_fetcher=fake_openfda_fetch,
+                json_fetcher=tracking_fetch,
                 bytes_fetcher=lambda _url: ob_bytes,
             )
             self.assertEqual(first, second)
             self.assertEqual(first.approvals_loaded, 8)
-            # 1 patent (Wegovy) + 1 exclusivity (Wegovy) + 1 generic ANDA (liraglutide) + 1 Purple Book (Trulicity)
-            self.assertEqual(first.exclusivity_rows_loaded, 4)
+            # 2 distinct patent use codes (Wegovy) + 1 exclusivity + 1 generic ANDA + 1 Purple Book
+            self.assertEqual(first.exclusivity_rows_loaded, 5)
+            self.assertTrue(
+                all("sort=effective_time:desc" in u for u in seen_label_urls)
+            )
+
+            # Deleting original external CSV must not break staged Purple Book provenance
+            purple_csv.unlink()
 
             with duckdb.connect(str(db_path)) as con:
                 wegovy = con.execute(
@@ -158,6 +171,26 @@ class FdaConnectorTests(unittest.TestCase):
                 ts = datetime.fromisoformat(wegovy[3])
                 self.assertIsNotNone(ts.tzinfo)
                 self.assertEqual(ts.utcoffset().total_seconds(), 0)
+
+                use_codes = {
+                    row[0]
+                    for row in con.execute(
+                        """
+                        SELECT detail FROM fact_fda_exclusivity
+                        WHERE fda_application_no = 'NDA215256'
+                          AND record_type = 'orange_book_patent'
+                        """
+                    ).fetchall()
+                }
+                self.assertEqual(use_codes, {"U-3170", "U-3880"})
+
+                pb_ref = con.execute(
+                    """
+                    SELECT raw_snapshot_ref FROM fact_fda_exclusivity
+                    WHERE record_type = 'purple_book_biologic'
+                    """
+                ).fetchone()[0]
+                self.assertTrue((raw_dir / pb_ref).exists())
 
                 record_types = {
                     row[0]

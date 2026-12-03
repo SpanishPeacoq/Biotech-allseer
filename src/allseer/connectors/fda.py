@@ -187,7 +187,7 @@ def parse_orange_book_zip(
                 "expiration_date": parse_fda_date(row.get("Patent_Expire_Date_Text")),
                 "drug_substance_flag": (row.get("Drug_Substance_Flag") or "").strip() or None,
                 "drug_product_flag": (row.get("Drug_Product_Flag") or "").strip() or None,
-                "detail": (row.get("Patent_Use_Code") or "").strip() or None,
+                "detail": (row.get("Patent_Use_Code") or "").strip(),
                 "source_name": "fda_orange_book",
                 "source_url": ORANGE_BOOK_ZIP_URL,
                 "raw_snapshot_ref": raw_snapshot_ref,
@@ -216,7 +216,7 @@ def parse_orange_book_zip(
                 "expiration_date": parse_fda_date(row.get("Exclusivity_Date")),
                 "drug_substance_flag": None,
                 "drug_product_flag": None,
-                "detail": None,
+                "detail": "",
                 "source_name": "fda_orange_book",
                 "source_url": ORANGE_BOOK_ZIP_URL,
                 "raw_snapshot_ref": raw_snapshot_ref,
@@ -244,8 +244,7 @@ def parse_orange_book_zip(
                 "expiration_date": parse_fda_date(row.get("Approval_Date")),
                 "drug_substance_flag": None,
                 "drug_product_flag": None,
-                "detail": (row.get("Applicant_Full_Name") or row.get("Applicant") or "").strip()
-                or None,
+                "detail": (row.get("Applicant_Full_Name") or row.get("Applicant") or "").strip(),
                 "source_name": "fda_orange_book",
                 "source_url": ORANGE_BOOK_ZIP_URL,
                 "raw_snapshot_ref": raw_snapshot_ref,
@@ -256,50 +255,51 @@ def parse_orange_book_zip(
 
 
 def parse_purple_book_csv(
-    csv_path: Path,
+    csv_bytes: bytes,
     *,
     bla_map: dict[str, tuple[str, str, str]],
+    raw_snapshot_ref: str,
     fetched_at_utc: str,
 ) -> list[dict[str, Any]]:
     """Parse a user-supplied local FDA Purple Book CSV snapshot for tracked BLAs."""
     rows: list[dict[str, Any]] = []
-    with csv_path.open("r", encoding="utf-8", errors="replace") as fh:
-        reader = csv.DictReader(fh)
-        for row in reader:
-            raw_bla = (row.get("BLA Number") or row.get("bla_number") or "").strip()
-            if not raw_bla:
-                continue
-            digits = "".join(ch for ch in raw_bla if ch.isdigit()).zfill(6)
-            if digits not in bla_map:
-                continue
-            fda_app_no, prod_id, mol_id = bla_map[digits]
-            excl_date = parse_fda_date(
-                row.get("Exclusivity Expiration Date") or row.get("exclusivity_expiration_date")
-            )
-            detail = (
-                row.get("Ref. Product Proper Name")
-                or row.get("Proper Name")
-                or row.get("BLA Type")
-                or ""
-            ).strip() or None
-            rows.append(
-                {
-                    "fda_application_no": fda_app_no,
-                    "product_id": prod_id,
-                    "molecule_id": mol_id,
-                    "record_type": "purple_book_biologic",
-                    "code_or_patent_no": fda_app_no,
-                    "product_no": "000",
-                    "expiration_date": excl_date,
-                    "drug_substance_flag": None,
-                    "drug_product_flag": None,
-                    "detail": detail,
-                    "source_name": "fda_purple_book",
-                    "source_url": "https://purplebooksearch.fda.gov/",
-                    "raw_snapshot_ref": csv_path.name,
-                    "fetched_at_utc": fetched_at_utc,
-                }
-            )
+    text = csv_bytes.decode("utf-8", errors="replace")
+    reader = csv.DictReader(io.StringIO(text))
+    for row in reader:
+        raw_bla = (row.get("BLA Number") or row.get("bla_number") or "").strip()
+        if not raw_bla:
+            continue
+        digits = "".join(ch for ch in raw_bla if ch.isdigit()).zfill(6)
+        if digits not in bla_map:
+            continue
+        fda_app_no, prod_id, mol_id = bla_map[digits]
+        excl_date = parse_fda_date(
+            row.get("Exclusivity Expiration Date") or row.get("exclusivity_expiration_date")
+        )
+        detail = (
+            row.get("Ref. Product Proper Name")
+            or row.get("Proper Name")
+            or row.get("BLA Type")
+            or ""
+        ).strip()
+        rows.append(
+            {
+                "fda_application_no": fda_app_no,
+                "product_id": prod_id,
+                "molecule_id": mol_id,
+                "record_type": "purple_book_biologic",
+                "code_or_patent_no": fda_app_no,
+                "product_no": "000",
+                "expiration_date": excl_date,
+                "drug_substance_flag": None,
+                "drug_product_flag": None,
+                "detail": detail,
+                "source_name": "fda_purple_book",
+                "source_url": "https://purplebooksearch.fda.gov/",
+                "raw_snapshot_ref": raw_snapshot_ref,
+                "fetched_at_utc": fetched_at_utc,
+            }
+        )
     return rows
 
 
@@ -337,12 +337,12 @@ def _ensure_tables(con: duckdb.DuckDBPyConnection) -> None:
             expiration_date VARCHAR,
             drug_substance_flag VARCHAR,
             drug_product_flag VARCHAR,
-            detail VARCHAR,
+            detail VARCHAR NOT NULL,
             source_name VARCHAR NOT NULL,
             source_url VARCHAR NOT NULL,
             raw_snapshot_ref VARCHAR NOT NULL,
             fetched_at_utc VARCHAR NOT NULL,
-            PRIMARY KEY (fda_application_no, record_type, code_or_patent_no, product_no)
+            PRIMARY KEY (fda_application_no, record_type, code_or_patent_no, product_no, detail)
         )
         """
     )
@@ -401,7 +401,8 @@ def ingest_fda_regulatory(
                 f"{OPENFDA_DRUGSFDA_URL}?search=application_number:{fda_app_no}&limit=1"
             )
             label_url = (
-                f"{OPENFDA_LABEL_URL}?search=openfda.application_number:{fda_app_no}&limit=1"
+                f"{OPENFDA_LABEL_URL}?search=openfda.application_number:{fda_app_no}"
+                "&sort=effective_time:desc&limit=1"
             )
             drugsfda_payload = json_fetcher(drugsfda_url)
             label_payload = json_fetcher(label_url)
@@ -444,20 +445,27 @@ def ingest_fda_regulatory(
             fetched_at_utc=fetched_at_utc,
         )
         if purple_book_csv is not None:
+            pb_bytes = purple_book_csv.read_bytes()
+            pb_snap_path = resolved_raw / f"purple_book_{run_stamp}.csv"
+            pending_files.append((pb_snap_path, pb_bytes))
             excl_rows.extend(
                 parse_purple_book_csv(
-                    purple_book_csv, bla_map=bla_map, fetched_at_utc=fetched_at_utc
+                    pb_bytes,
+                    bla_map=bla_map,
+                    raw_snapshot_ref=pb_snap_path.name,
+                    fetched_at_utc=fetched_at_utc,
                 )
             )
 
-        # Deduplicate exclusivity rows by primary key before loading.
-        dedup_excl: dict[tuple[str, str, str, str], dict[str, Any]] = {}
+        # Deduplicate exclusivity rows by full primary key (preserving distinct use codes).
+        dedup_excl: dict[tuple[str, str, str, str, str], dict[str, Any]] = {}
         for row in excl_rows:
             pk = (
                 row["fda_application_no"],
                 row["record_type"],
                 row["code_or_patent_no"],
                 row["product_no"],
+                row["detail"],
             )
             dedup_excl[pk] = row
         final_excl = list(dedup_excl.values())
