@@ -85,7 +85,8 @@ python3 -m venv .venv && .venv/bin/pip install -e .
 Copy `.env.example` to `.env` (gitignored) or export variables in your shell. Never commit real credentials:
 
 - `SEC_USER_AGENT` — required by SEC EDGAR fair-access policy (e.g., `Biotech-allseer/0.1 (contact@example.com)`).
-- `FIRECRAWL_API_KEY` — required only when scraping unstructured public disclosures via `allseer.connectors.firecrawl`.
+- `FIRECRAWL_BASE_URL` — defaults to local self-hosted Firecrawl (`http://127.0.0.1:3002`, `$0` cloud credits, no API key required).
+- `FIRECRAWL_ALLOW_CLOUD` & `FIRECRAWL_API_KEY` — remote cloud Firecrawl calls are blocked by default to prevent accidental credit burn; set `FIRECRAWL_ALLOW_CLOUD=1` (or pass `--allow-cloud`) and provide `FIRECRAWL_API_KEY` only if you intentionally want to use the cloud API.
 
 ## Documentation
 

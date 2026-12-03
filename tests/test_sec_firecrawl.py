@@ -204,15 +204,39 @@ class SecAndFirecrawlTests(unittest.TestCase):
                 self.assertIsNotNone(parsed.tzinfo)
                 self.assertEqual(parsed.utcoffset().total_seconds(), 0)
 
-    def test_firecrawl_ingests_disclosure_without_leaking_api_key(self) -> None:
+    def test_firecrawl_defaults_to_local_without_key_and_blocks_accidental_cloud(self) -> None:
+        from allseer.connectors.firecrawl import resolve_firecrawl_scrape_url
+
+        with mock.patch.dict(os.environ, {}, clear=True):
+            url, is_local = resolve_firecrawl_scrape_url()
+            self.assertEqual(url, "http://127.0.0.1:3002/v1/scrape")
+            self.assertTrue(is_local)
+
+            # Remote cloud must be rejected without explicit opt-in
+            with self.assertRaises(ValueError):
+                resolve_firecrawl_scrape_url("https://api.firecrawl.dev")
+
+            # Remote HTTP (non-loopback) must always be rejected
+            with self.assertRaises(ValueError):
+                resolve_firecrawl_scrape_url("http://api.firecrawl.dev", allow_cloud=True)
+
+            # Remote HTTPS succeeds when explicitly opted in
+            cloud_url, cloud_local = resolve_firecrawl_scrape_url(
+                "https://api.firecrawl.dev", allow_cloud=True
+            )
+            self.assertEqual(cloud_url, "https://api.firecrawl.dev/v1/scrape")
+            self.assertFalse(cloud_local)
+
+    def test_firecrawl_caches_url_preserves_links_and_hides_api_key(self) -> None:
         secret = "fc-super-secret-test-key-999"
+        calls: list[str] = []
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             db_path = tmp_path / "allseer.duckdb"
             raw_dir = tmp_path / "raw_fc"
 
             def fake_post(url: str, payload: dict[str, Any], headers: dict[str, str]) -> dict[str, Any]:
-                self.assertEqual(headers["Authorization"], f"Bearer {secret}")
+                calls.append(url)
                 self.assertEqual(payload["url"], "https://investor.lilly.com/q3-2026-release")
                 return {
                     "success": True,
@@ -222,37 +246,48 @@ class SecAndFirecrawlTests(unittest.TestCase):
                     },
                 }
 
-            doc_id = ingest_disclosure_url(
-                "https://investor.lilly.com/q3-2026-release",
-                source_category="ir_earnings",
-                molecule_id="mol_tirzepatide",
-                product_id="prod_mounjaro",
-                publish_date="2026-10-29",
-                db_path=db_path,
-                raw_dir=raw_dir,
-                api_key=secret,
-                poster=fake_post,
-            )
-            # Ingesting same URL for a second product + re-scraping without IDs must preserve all links
+            # Local default scrape works with no API key
+            with mock.patch.dict(os.environ, {}, clear=True):
+                doc_id = ingest_disclosure_url(
+                    "https://investor.lilly.com/q3-2026-release",
+                    source_category="ir_earnings",
+                    molecule_id="mol_tirzepatide",
+                    product_id="prod_mounjaro",
+                    publish_date="2026-10-29",
+                    db_path=db_path,
+                    raw_dir=raw_dir,
+                    poster=fake_post,
+                )
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(calls[0], "http://127.0.0.1:3002/v1/scrape")
+
+            # Second ingest for another product without force=True skips Firecrawl call (0 credits!)
             ingest_disclosure_url(
                 "https://investor.lilly.com/q3-2026-release",
                 source_category="ir_earnings",
                 molecule_id="mol_tirzepatide",
                 product_id="prod_zepbound",
-                publish_date="2026-10-29",
                 db_path=db_path,
                 raw_dir=raw_dir,
-                api_key=secret,
                 poster=fake_post,
             )
+            self.assertEqual(len(calls), 1)
+
+            # Force refresh against cloud with explicit opt-in calls Firecrawl, preserves publish_date, and never leaks key
             ingest_disclosure_url(
                 "https://investor.lilly.com/q3-2026-release",
                 source_category="ir_earnings",
+                base_url="https://api.firecrawl.dev",
+                allow_cloud=True,
+                force=True,
                 db_path=db_path,
                 raw_dir=raw_dir,
                 api_key=secret,
                 poster=fake_post,
             )
+            self.assertEqual(len(calls), 2)
+            self.assertEqual(calls[1], "https://api.firecrawl.dev/v1/scrape")
+
             with duckdb.connect(str(db_path)) as con:
                 row = con.execute(
                     """
