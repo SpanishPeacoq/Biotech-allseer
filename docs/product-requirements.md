@@ -119,8 +119,8 @@ Link each implementation slice to the requirement it satisfies:
 | --- | --- | --- | --- |
 | `PRD-001` | ADR 0003 / Slice 1 | PR #2 | `tests/test_registry.py` + `allseer.registry` CLI |
 | `PRD-002` | ADR 0003 / Slice 2 | PR #3 | `tests/test_clinicaltrials.py` + live ClinicalTrials.gov v2 run |
-| `PRD-003` | ADR 0003 / Slice 3 | In progress | `tests/test_fda.py` + live openFDA / Orange Book run |
-| `PRD-004` | TODO | TODO | TODO |
+| `PRD-003` | ADR 0003 / Slice 3 | PR #4 | `tests/test_fda.py` + live openFDA / Orange Book run |
+| `PRD-004` | ADR 0003 / Slice 4 | In progress | `tests/test_cms_medicaid.py` + live CMS/Medicaid run |
 | `PRD-005` | TODO | TODO | TODO |
 | `PRD-006` | TODO | TODO | TODO |
 | `PRD-007` | TODO | TODO | TODO |

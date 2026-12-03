@@ -17,6 +17,9 @@ python3 -m venv .venv && .venv/bin/pip install -e .
 # ingest FDA Drugs@FDA approvals, labels, and Orange Book patents/exclusivities
 .venv/bin/python -m allseer.connectors.fda
 
+# ingest CMS Medicare Part D spending, Medicaid SDUD, and NADAC pricing
+.venv/bin/python -m allseer.connectors.cms_medicaid
+
 # run tests
 .venv/bin/python -m unittest discover -s tests -v
 ```
@@ -29,6 +32,7 @@ python3 -m venv .venv && .venv/bin/pip install -e .
 | Build Registry | `.venv/bin/python -m allseer.registry --export-dir data/warehouse/parquet` |
 | Ingest Trials | `.venv/bin/python -m allseer.connectors.clinicaltrials` |
 | Ingest FDA | `.venv/bin/python -m allseer.connectors.fda` |
+| Ingest CMS/Medicaid | `.venv/bin/python -m allseer.connectors.cms_medicaid` |
 | Test | `.venv/bin/python -m unittest discover -s tests -v` |
 | Lint | `TODO` |
 | Format | `TODO` |
